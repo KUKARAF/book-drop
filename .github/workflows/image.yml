@@ -1,0 +1,49 @@
+name: image
+
+on:
+  push:
+    branches: [ci]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and push ${{ matrix.arch }}
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          IMAGE=ghcr.io/kukaraf/sendbooks
+          docker build --build-arg BOOKDROP_VERSION=d5122598 -t "$IMAGE:d5122598-$ARCH" .
+          docker push "$IMAGE:d5122598-$ARCH"
+
+  manifest:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publish multi-arch manifest
+        run: |
+          IMAGE=ghcr.io/kukaraf/sendbooks
+          docker buildx imagetools create -t "$IMAGE:d5122598" -t "$IMAGE:latest" \
+            "$IMAGE:d5122598-amd64" "$IMAGE:d5122598-arm64"
